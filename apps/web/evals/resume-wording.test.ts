@@ -108,6 +108,13 @@ describe('the assistant’s rewrites', () => {
     assert.match(pasted.output, /^Not done: .*word for word/);
   });
 
+  it('takes a fact the person wrote plainly, even with everyday words or Chinese verbs in it', () => {
+    // 写 in 编写 and 改 in 改进 are part of the fact; "that can" is not asking anything.
+    assert.equal(copiedRequest('负责报表：编写数据处理脚本并改进报告流程。', '编写数据处理脚本并改进报告流程', ''), null);
+    assert.equal(copiedRequest('Built a cache that can serve requests without hitting Postgres.', 'I built a cache that can serve requests without hitting Postgres', ''), null);
+    assert.notEqual(copiedRequest('负责报表，帮我加上编写数据处理脚本。', '帮我加上编写数据处理脚本', ''), null);
+  });
+
   it('uses wording the person quoted or dictated as given', () => {
     const c = ctx(['Change the first bullet to: "Built weekly metrics in SQL for three product teams and checked them by hand"']);
     const out = call(c, 'rewrite', { id: firstBullet(c).id, field: 'text', text: 'Built weekly metrics in SQL for three product teams and checked them by hand.' });
@@ -134,6 +141,9 @@ describe('the assistant’s rewrites', () => {
     // Rewording other parts of a line that already says it isn't blocked by it.
     const had = ctx([], withBullets(['Responsible for weekly metrics for three product teams.']));
     assert.match(call(had, 'rewrite', { id: 'blt_test0000', field: 'text', text: 'Responsible for weekly metrics and their checks for three product teams.' }).output, /^Done/);
+    // Two old flags don't use up both slots and let new generated wording through.
+    const two = ctx([], withBullets(['Responsible for various dashboards.']));
+    assert.match(call(two, 'rewrite', { id: 'blt_test0000', field: 'text', text: 'Responsible for various cutting-edge dashboards.' }).output, /^Not done: .*cutting-edge/i);
   });
 
   it('lets a cover letter say I, and still refuses hype in it', () => {

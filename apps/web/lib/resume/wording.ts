@@ -151,11 +151,16 @@ function finish(found: Hit[]): WordingFlag[] {
  * The wording in one line that reads as generated. `repeats` names the repeated-tier words
  * (by key) that come back elsewhere in its entry or on the page; without it they aren't flagged.
  */
-export function wordingFlags(text: string, opts: { repeats?: ReadonlySet<string>; letter?: boolean } = {}): WordingFlag[] {
+export function wordingFlags(
+  text: string,
+  opts: { repeats?: ReadonlySet<string>; letter?: boolean; ignore?: (wording: string) => boolean } = {},
+): WordingFlag[] {
   const again = hits(text, REPEATED, false)
     .filter((h) => opts.repeats?.has(h.key!))
     .map((h) => ({ ...h, reason: h.key && /[一-鿿]/.test(h.key) ? '重复出现' : 'Repeats in this entry', suggestion: h.suggestion }));
-  return finish([...hits(text, ALWAYS, true), ...patternHits(text, opts.letter ?? false), ...again]);
+  const found = [...hits(text, ALWAYS, true), ...patternHits(text, opts.letter ?? false), ...again];
+  // `ignore` drops hits before the two-per-line limit, so ignored wording can't use up both slots.
+  return finish(opts.ignore ? found.filter((h) => !opts.ignore!(h.text)) : found);
 }
 
 /** Repeated-tier words that come back: twice in one group of lines, or three times in all. */
@@ -196,7 +201,7 @@ export function docWordingFlags(doc: ResumeDoc): Map<string, WordingFlag[]> {
  */
 export function newWording(text: string, kept: string, context: { entry: string[]; page: string[]; letter?: boolean }): WordingFlag[] {
   const keptLower = kept.toLowerCase();
-  const fresh = (f: WordingFlag) => !keptLower.includes(f.text.toLowerCase());
+  const old = (wording: string) => keptLower.includes(wording.toLowerCase());
   const repeats = new Set<string>();
   const others = (lines: string[]) => lines.flatMap(repeatedKeys);
   const inEntry = others(context.entry);
@@ -205,7 +210,9 @@ export function newWording(text: string, kept: string, context: { entry: string[
     if (repeatedKeys(kept).includes(k)) continue;
     if (inEntry.includes(k) || inPage.filter((x) => x === k).length >= 2) repeats.add(k);
   }
-  return wordingFlags(text, { repeats, letter: context.letter }).filter(fresh);
+  // Wording the line already had is dropped before the two-flag limit: otherwise two old flags
+  // ("Responsible for", "various") fill both slots and hide a new "cutting-edge".
+  return wordingFlags(text, { repeats, letter: context.letter, ignore: old });
 }
 
 // ——— The person's message is an instruction, not text for the page. ———
@@ -214,15 +221,17 @@ export function newWording(text: string, kept: string, context: { entry: string[
 const tokens = (text: string) => text.toLowerCase().match(/[一-鿿]|[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
 
 // Words that make a run of the message an instruction or chat rather than a fact: "add that",
-// "I also", "please", "can you", "帮我加上"... A fact the person wrote in their own words ("built
-// a Flask API for the library") may be used as they wrote it.
+// "I also", "please", "you", "帮我加上"... A fact the person wrote in their own words ("built
+// a Flask API for the library", "a cache that can serve requests", "编写数据处理脚本并改进报告流程")
+// may be used as they wrote it, so ordinary words ("can", "make", "that") and single Chinese
+// characters that also sit inside fact words (写 in 编写, 改 in 改进, 加 in 增加) don't count.
+// Chinese asking wording is matched as whole phrases on the run's text.
 // In a cover letter "I" and "my" are normal, so only the asking words count there.
-const ASKING_WORDS = [
-  'you', 'your', 'please', 'pls', 'add', 'adding', 'mention', 'include', 'put', 'make', 'change', 'can', 'could', 'let', "let's",
-  '帮', '请', '加', '吧', '你', '写', '改',
-];
+const ASKING_WORDS = ['you', 'your', 'please', 'pls', 'add', 'adding', 'mention', "let's"];
+const ASKING_PHRASES_ZH = ['帮我', '帮忙', '请帮', '请把', '请你', '麻烦', '你', '吧', '加上', '加入', '加一', '写上', '写进', '补上', '改成', '改为', '改一下'];
 const ASKING_LETTER = new Set(ASKING_WORDS);
-const ASKING = new Set([...ASKING_WORDS, 'i', "i'm", 'im', "i've", 'ive', 'my', 'me', 'we', 'our', 'also', 'too', 'would', 'should', 'want', 'need', '我', '也', '要', '想']);
+const ASKING = new Set([...ASKING_WORDS, 'i', "i'm", 'im', "i've", 'ive', 'my', 'me', 'we', 'our', 'too']);
+const ASKING_ZH_FIRST_PERSON = ['我', '咱'];
 
 // Wording the person quoted, or dictated after "to:" / "改成：", is theirs to use as given.
 const QUOTED = /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|‘[^’]*’|(?:\bto|\bread|\bsay|改成|改为|写成|换成)\s*[:：][^\n]*/gi;
@@ -249,7 +258,9 @@ export function copiedRequest(text: string, request: string | undefined, kept: s
     while (end < said.length && line.includes(` ${said.slice(start, end + 1).join(' ')} `)) end++;
     const run = said.slice(start, end);
     if (before.includes(` ${run.join(' ')} `)) continue;
-    if (!run.some((t) => asking.has(t))) continue;
+    const zh = run.filter((t) => /[一-鿿]/.test(t)).join('');
+    const zhAsking = ASKING_PHRASES_ZH.some((p) => zh.includes(p)) || (!letter && ASKING_ZH_FIRST_PERSON.some((p) => zh.includes(p)));
+    if (!zhAsking && !run.some((t) => asking.has(t))) continue;
     if (!best || run.length > best.length) best = run;
   }
   if (!best) return null;
