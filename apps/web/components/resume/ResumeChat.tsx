@@ -41,7 +41,7 @@ type Props = {
 };
 
 const STARTERS = {
-  resume: ['Make my bullets stronger', 'Fit this on one page', 'Tailor it to a job posting', 'What’s weakest here?'],
+  resume: ['Make my bullets stronger', 'Sound less like AI', 'Fit this on one page', 'Tailor it to a job posting', 'What’s weakest here?'],
   letter: ['Write my cover letter', 'Write one for a job posting', 'Make it shorter and plainer'],
 };
 // Starters that need the person to paste something first: the box opens with this in it.

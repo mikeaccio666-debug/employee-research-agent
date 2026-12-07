@@ -83,6 +83,41 @@ export function unquotedNumbers(statement: string, quotes: string[]): number[] {
   return [...numbersIn(statement, true)].filter((n) => !said.has(n));
 }
 
+const EN_NUMBER_WORD = `(?:${[...Object.keys(EN_UNITS), ...Object.keys(EN_SCALES)].join('|')})`;
+// A spelled-out amount: "forty percent", "two hundred users", "three times", "百分之四十", "三倍".
+const SPELLED = new RegExp(`\\b${EN_NUMBER_WORD}(?:[\\s-]+(?:and[\\s-]+)?${EN_NUMBER_WORD})*\\b(\\s*(?:percent|per cent|%|times|fold|x\\b))?`, 'gi');
+const ZH_AMOUNT = /百分之([零〇一二两三四五六七八九十百]+)|([零〇一二两三四五六七八九十百千万]+)(倍|成)/g;
+
+/**
+ * The amounts a line claims: digits, plus amounts spelled out as words when they are 10 or more,
+ * a percentage or a multiple. Small words like "one of the first" or "two teams" aren't counted,
+ * so plain English isn't refused; "forty percent" is.
+ */
+export function claimedNumbers(text: string): Set<number> {
+  const out = numbersIn(text, true);
+  for (const m of text.matchAll(SPELLED)) {
+    const n = english(m[0])[0];
+    if (n !== undefined && (n >= 10 || m[1])) out.add(n);
+  }
+  for (const m of text.matchAll(ZH_AMOUNT)) {
+    const n = chinese(m[1] ?? m[2]!);
+    if (n !== null) out.add(n);
+  }
+  return out;
+}
+
+/** The amounts a line claims that none of its sources state, in any form. */
+export function unbackedNumbers(statement: string, sources: string[]): number[] {
+  const said = new Set(sources.flatMap((q) => [...numbersIn(q)]));
+  return [...claimedNumbers(statement)].filter((n) => !said.has(n));
+}
+
+// A number left for someone to fill in: "X%", "[number]", "{n}", "XX users", "___".
+const PLACEHOLDER = /\[\s*(?:[Xx#]+|[Nn]|[Nn]umber|[Nn]um|[Aa]mount|[Pp]ercent(?:age)?|[Mm]etric|\d*\s*%|数字|数量|具体数字)\s*\]%?|\{\s*(?:[nNxX]|number|amount)\s*\}|\b[XN]{1,3}\s?(?:%|\+(?!\d))|\b[Xx]{2,}\b|\bN\s?(?:users|people|customers|teams|times)\b|_{3,}|＿+|[XＸ]+\s?[%个人倍次]/;
+
+/** A placeholder where a number should be, if any. */
+export const placeholderIn = (text: string) => PLACEHOLDER.exec(text)?.[0] ?? null;
+
 // Filler that says nothing without a story (docs/agent-design.md §5.4).
 const FILLER = [
   'passionate',
